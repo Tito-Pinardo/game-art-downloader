@@ -42,6 +42,11 @@ jobs:
         working-directory: desktop
       - run: npm run dist
         working-directory: desktop
+      - name: Build an old version that updates itself to this one, for the tests
+        run: npm run dist
+        working-directory: desktop
+        env:
+          UPDATE_TEST: '1'
       - uses: actions/upload-artifact@v5
         with:
           name: installers-${{ matrix.name }}
@@ -49,7 +54,18 @@ jobs:
             desktop/release/*.exe
             desktop/release/*.deb
             desktop/release/*.AppImage
+            desktop/release/*.blockmap
+            desktop/release/*.yml
+            !desktop/release/builder-debug.yml
           if-no-files-found: error
+      - uses: actions/upload-artifact@v5
+        with:
+          name: update-test-${{ matrix.name }}
+          path: |
+            desktop/release-update-test/*.exe
+            desktop/release-update-test/*.AppImage
+          if-no-files-found: error
+          retention-days: 1
 
   test-windows:
     name: Install on Windows
@@ -85,6 +101,16 @@ jobs:
       - name: Open and check the installed application
         shell: pwsh
         run: node desktop/test/installed.mjs (Join-Path $env:APP_FOLDER 'Game Art Downloader.exe')
+      - name: Check it with the real store
+        # Not in pull requests: a store that is down must stop a version, not a contribution.
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            node desktop/test/installed.mjs "$APP_FOLDER/Game Art Downloader.exe" --online && exit 0
+            sleep $((attempt * 20))
+          done
+          exit 1
       - name: Uninstall
         shell: pwsh
         run: |
@@ -93,6 +119,20 @@ jobs:
           $executable = Join-Path $env:APP_FOLDER 'Game Art Downloader.exe'
           foreach ($second in 1..60) { if (-not (Test-Path $executable)) { exit 0 }; Start-Sleep 1 }
           throw 'The application is still installed'
+      - uses: actions/download-artifact@v6
+        with:
+          name: update-test-windows
+          path: old
+      - name: Update an old version to this one
+        shell: pwsh
+        run: |
+          $process = Start-Process (Get-Item old/*.exe).FullName -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "The installer ended with code $($process.ExitCode)" }
+          $executable = Join-Path $env:APP_FOLDER 'Game Art Downloader.exe'
+          $version = node -p "require('./package.json').version"
+          node desktop/test/update.mjs $executable installers $version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node desktop/test/installed.mjs $executable
 
   test-linux:
     name: Install on ${{ matrix.os }}
@@ -122,6 +162,16 @@ jobs:
           sudo apt-get install -y xvfb ./installers/*.deb
       - name: Open and check the installed application
         run: xvfb-run -a node desktop/test/installed.mjs "$(readlink -f "$(command -v game-art-downloader)")"
+      - name: Check it with the real store
+        # Not in pull requests: a store that is down must stop a version, not a contribution.
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            xvfb-run -a node desktop/test/installed.mjs "$(readlink -f /usr/bin/game-art-downloader)" --online && exit 0
+            sleep $((attempt * 20))
+          done
+          exit 1
       - name: Uninstall
         run: |
           sudo apt-get remove -y game-art-downloader
@@ -130,6 +180,15 @@ jobs:
         run: |
           chmod +x installers/*.AppImage
           xvfb-run -a node desktop/test/installed.mjs "$(realpath installers/*.AppImage)"
+      - uses: actions/download-artifact@v6
+        with:
+          name: update-test-linux
+          path: old
+      - name: Update an old AppImage to this one
+        run: |
+          chmod +x old/*.AppImage
+          xvfb-run -a node desktop/test/update.mjs "$(realpath old/*.AppImage)" installers "$(node -p "require('./package.json').version")"
+          cmp old/*.AppImage installers/*.AppImage
 
   # The machines of GitHub have most libraries already: a dependency that the package does not declare
   # only shows on a minimal system.

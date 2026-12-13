@@ -1,6 +1,10 @@
 # Publishes a version by itself: when CI and Installers have passed on a commit of `main` whose
 # version in package.json has no tag yet, it creates the tag and the release with the very installers
 # that were tested. Any other commit ends in "Nothing to publish".
+#
+# Installed copies update themselves to what is published here, so a broken version must not get out:
+# the release is a draft, which nobody sees, until its files are downloaded and checked again; and if
+# the public ones fail, it goes back to a draft.
 name: Release
 
 on:
@@ -19,8 +23,10 @@ concurrency:
 jobs:
   release:
     name: Publish if the version is new
-    # Only pushes to this repository: a pull request can come from a branch that is also named `main`.
-    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    # Never a pull request: it can come from a branch of another repository that is also named `main`.
+    if: >-
+      contains(fromJSON('["push", "workflow_dispatch"]'), github.event.workflow_run.event) &&
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -59,10 +65,14 @@ jobs:
           PRERELEASE: ${{ steps.plan.outputs.prerelease }}
         run: |
           node scripts/release/check-installers.ts "$VERSION" installers
-          cd installers
-          sha256sum -- * > SHA256SUMS.txt
-          gh release create "$TAG" ./* --target "$COMMIT_SHA" --title "Game Art Downloader $TAG" \
-            --generate-notes --prerelease="$PRERELEASE"
+          (cd installers && sha256sum -- *.exe *.deb *.AppImage > SHA256SUMS.txt)
+          # The tag does not exist yet, so a release with its name is the draft of a failed attempt.
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          gh release create "$TAG" installers/* --draft --target "$COMMIT_SHA" --title "Game Art Downloader $TAG" \
+            --notes-file .github/release-notes.md --generate-notes --prerelease="$PRERELEASE"
+          gh release download "$TAG" --dir uploaded
+          diff -r installers uploaded
+          gh release edit "$TAG" --draft=false
 
   verify:
     name: Check the published files
@@ -81,3 +91,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ./*.deb
           command -v game-art-downloader
+
+  withdraw:
+    name: Withdraw a release that fails
+    needs: [release, verify]
+    if: always() && needs.release.outputs.release == 'true' && needs.release.result == 'success' && needs.verify.result != 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          gh release edit "$TAG" --draft=true
+          echo "::error::$TAG was withdrawn: its public files are wrong. Correct it and publish a new version."
+          exit 1
