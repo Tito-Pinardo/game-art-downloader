@@ -31,7 +31,8 @@ await new Promise((resolve) => void server.listen(47_831, '127.0.0.1', resolve))
 /** Version installed now. */
 function installedVersion() {
 	if (process.platform === 'win32') {
-		const command = `(Get-Item '${executablePath}' -ErrorAction SilentlyContinue).VersionInfo.ProductVersion`;
+		// What the list of installed programs of Windows says.
+		const command = String.raw`(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -like 'Game Art Downloader*').DisplayVersion`;
 		return execFileSync('powershell', ['-NoProfile', '-Command', command], {encoding: 'utf8'}).trim();
 	}
 	// The AppImage takes the name of the new one.
@@ -57,14 +58,16 @@ if (question !== 'closed') {
 	console.log(`ok - the application says "${question.message}"`);
 }
 
-for (let second = 0; installedVersion() !== version; second += 1) {
-	assert(second < 120, `The version ${version} was not installed`);
-	await wait(1000);
-}
-// The debugger of this test keeps the old process open, and the new version opens by itself: leave
-// time to finish, and close both for the next check.
+// The debugger of this test keeps the old process open after it quits: end it, once it has had time
+// to start the installer.
 await wait(5000);
 application.process().kill();
+for (let second = 0; installedVersion() !== version; second += 1) {
+	assert(second < 120, `The version ${version} was not installed: it is still "${installedVersion()}"`);
+	await wait(1000);
+}
+// The new version opens by itself: leave time to finish, and close it for the next check.
+await wait(5000);
 try {
 	if (process.platform === 'win32') execFileSync('taskkill', ['/F', '/T', '/IM', basename(executablePath)], {stdio: 'ignore'});
 } catch {
