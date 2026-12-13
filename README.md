@@ -147,7 +147,8 @@ HELLDIVERS™ 2.zip
 The application has no accounts, no analytics and no cookies. Preferences, the theme, the
 language and the results of the image analysis are kept in your browser. Pages, APIs and downloads
 go through the proxy, which forwards no cookies to the stores; the gallery loads its previews
-straight from the image servers of the stores, without sending the address of the application.
+straight from the image servers of the stores, without sending the address of the application. The
+desktop application also asks GitHub, when it opens, whether there is a newer version.
 
 ## How it works
 
@@ -179,10 +180,7 @@ checked by about 2,400 unit tests and end-to-end tests with Playwright on every 
 ## Install it on your computer
 
 The desktop application is the same one in its own window, with the proxy inside: it needs neither
-Node.js nor a browser. Each version is in the
-[releases](https://github.com/Tito-Pinardo/game-art-downloader/releases), and each change in the
-artifacts of the [Installers workflow](https://github.com/Tito-Pinardo/game-art-downloader/actions/workflows/installers.yml)
-(GitHub asks you to sign in to download those).
+Node.js nor a browser. **[Download the latest version](https://github.com/Tito-Pinardo/game-art-downloader/releases/latest)**:
 
 | System                  | File        | How to install it                                                        |
 |-------------------------|-------------|--------------------------------------------------------------------------|
@@ -192,6 +190,11 @@ artifacts of the [Installers workflow](https://github.com/Tito-Pinardo/game-art-
 
 The Windows installer is not signed, so SmartScreen warns about it: select **More info** and
 **Run anyway**.
+
+It keeps itself up to date: when it opens, it asks GitHub for a newer version. On Windows and with the
+AppImage it downloads it and offers to restart, or installs it when you close the application. With the
+`.deb`, which only an administrator can install, it tells you and opens the download page. Version
+1.0.0 does not do this yet: install a newer one over it.
 
 ## Run it from the source code
 

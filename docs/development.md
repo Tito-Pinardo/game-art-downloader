@@ -184,27 +184,40 @@ npm run dist                       # installers of this system, in desktop/relea
 On Linux, the `.deb` also needs `ar` (package `binutils`). The version comes from the main
 `package.json`.
 
-`npm run test:installed -- <executable>` drives an installed copy; `--online` also searches a Steam
-game and downloads its ZIP file. The workflow `.github/workflows/installers.yml` builds the
+`npm run test:installed -- <executable>` drives an installed copy with the fake store of the
+end-to-end tests; `--online` uses the real one. The workflow `.github/workflows/installers.yml` builds the
 installers on every change, installs them on clean machines, runs that test and removes them. It also
 installs the `.deb` on minimal Debian and Ubuntu images, where a missing dependency shows.
 
 ### 6.4 Publish a version
 
-Change the version on a branch and merge it into `main`:
+Actions → [New version](https://github.com/Tito-Pinardo/game-art-downloader/actions/workflows/new-version.yml)
+→ **Run workflow**, and choose what changes. The rest is automatic: the version rises on `main`, the
+checks start, and when they pass `release.yml` publishes the release (about 10 minutes).
+**rehearsal** runs the same checks and publishes nothing.
 
-```bash
-npm version minor --no-git-tag-version   # or patch, major, 1.2.0-beta.1
-git commit -am "Release 1.1.0"
-```
+It can also be done by hand: `npm version minor --no-git-tag-version`, commit and push to `main`.
 
-Nothing else is done by hand. When CI and Installers pass on that commit, `.github/workflows/release.yml`
-creates the tag `v<version>` and the release, with the installers that were tested, their checksums
-and the list of changes; then it downloads them as a visitor and checks them. If a check fails, nothing
-is published: the first later commit that passes publishes the version. A version with a suffix
-(`-beta.1`) is published as a pre-release, and one lower than the last is refused.
+Installed copies update themselves to what is published, so a broken version must not get out:
 
-The decision is in `scripts/release/releasePlan.ts`, with its unit tests (`npm test -- --project release`).
+| What could go wrong                        | What stops it                                                           |
+|--------------------------------------------|-------------------------------------------------------------------------|
+| The code has an error                      | Types, lint, unit tests and end-to-end tests (CI).                      |
+| It installs but does not open or work      | Each installer is installed on a clean machine; the installed copy opens, searches a game, exports its ZIP file and is removed (Installers). |
+| It works only with the fake store          | The same search in the real Steam, up to three attempts. Not in pull requests. |
+| A library is not declared in the `.deb`    | It is installed on minimal Debian and Ubuntu images.                    |
+| Installed copies cannot update to it       | An old version updates itself to it, on Windows and with the AppImage.  |
+| A check is skipped or deleted              | `REQUIRED_JOBS`: each one must have passed on that very commit.         |
+| The wrong files are published              | One installer of each kind, of that version, matching the hashes of the update files. |
+| The upload is damaged                      | The release is a draft until its files are downloaded and compared. If the public ones fail later, it is withdrawn. |
+
+When something fails, nothing is published: correct it on `main`, and the first commit that passes
+publishes the version. If a published version turns out to be bad, edit its release and mark it as a
+draft, so that nobody else gets it, and publish a new one: applications never go back to a lower
+version.
+
+A version with a suffix (`-beta.1`) is a pre-release, and only other pre-releases update to it. The
+decision is in `scripts/release/releasePlan.ts`, with its tests (`npm test -- --project release`).
 
 ## 7. Screenshots and demo of the README
 
