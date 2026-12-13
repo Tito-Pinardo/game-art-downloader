@@ -61,13 +61,12 @@ const installers = (version: string): ReleaseFile[] =>
 const description = (name: string, version: string, files: readonly ReleaseFile[]): ReleaseFile => ({
 	name, sha512: '', text: `version: ${version}\nfiles:\n${files.map((file) => `  - url: ${file.name}\n    sha512: ${file.sha512}\n    size: 1\n`).join('')}`,
 });
+const release = (version: string, channel = 'latest'): ReleaseFile[] => {
+	const files = installers(version);
+	return [...files, description(`${channel}.yml`, version, files.slice(0, 1)), description(`${channel}-linux.yml`, version, files.slice(2))];
+};
 
 describe('checkInstallers', () => {
-	const release = (version: string, channel = 'latest'): ReleaseFile[] => {
-		const files = installers(version);
-		return [...files, description(`${channel}.yml`, version, files.slice(0, 1)), description(`${channel}-linux.yml`, version, files.slice(2))];
-	};
-
 	it('accepts a complete release, and a pre-release with its own channel', () => {
 		expect(checkInstallers('1.1.0', release('1.1.0'))).toEqual([]);
 		expect(checkInstallers('1.1.0-beta.1', release('1.1.0-beta.1', 'beta'))).toEqual([]);
