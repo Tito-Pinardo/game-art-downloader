@@ -1,11 +1,10 @@
 # Builds the installers of the desktop application and checks them as a user would: installs each one
-# on a clean machine, opens the application and removes it. A tag `v<version>` also publishes them.
+# on a clean machine, opens the application and removes it. `release.yml` publishes them.
 name: Installers
 
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -14,7 +13,7 @@ permissions:
 
 concurrency:
   group: installers-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -35,10 +34,6 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             desktop/package-lock.json
-      - name: Check that the tag is the version of package.json
-        if: github.ref_type == 'tag'
-        shell: bash
-        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
       - run: npm ci
       - run: npm run build
       - run: npm ci
@@ -158,25 +153,3 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./installers/*.deb
           ldd '/opt/Game Art Downloader/game-art-downloader' > libraries.txt
           ! grep 'not found' libraries.txt
-
-  release:
-    name: Publish the release
-    if: github.ref_type == 'tag'
-    needs: [test-windows, test-linux, dependencies]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v6
-        with:
-          pattern: installers-*
-          merge-multiple: true
-          path: installers
-      - name: Create the release with the installers and their checksums
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          cd installers
-          sha256sum * > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" * --verify-tag --title "Game Art Downloader $GITHUB_REF_NAME" --generate-notes

@@ -26,6 +26,7 @@
   "include": [
     "vite.config.ts",
     "vitest.config.ts",
-    "proxy/**/*.ts"
+    "proxy/**/*.ts",
+    "scripts/**/*.ts"
   ]
 }

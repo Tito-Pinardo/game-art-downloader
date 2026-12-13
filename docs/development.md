@@ -187,9 +187,24 @@ On Linux, the `.deb` also needs `ar` (package `binutils`). The version comes fro
 `npm run test:installed -- <executable>` drives an installed copy; `--online` also searches a Steam
 game and downloads its ZIP file. The workflow `.github/workflows/installers.yml` builds the
 installers on every change, installs them on clean machines, runs that test and removes them. It also
-installs the `.deb` on minimal Debian and Ubuntu images, where a missing dependency shows. To publish
-a version, change it in `package.json` and push the tag `v<version>`: when the tests pass, the
-workflow creates the release with the installers and their checksums.
+installs the `.deb` on minimal Debian and Ubuntu images, where a missing dependency shows.
+
+### 6.4 Publish a version
+
+Change the version on a branch and merge it into `main`:
+
+```bash
+npm version minor --no-git-tag-version   # or patch, major, 1.2.0-beta.1
+git commit -am "Release 1.1.0"
+```
+
+Nothing else is done by hand. When CI and Installers pass on that commit, `.github/workflows/release.yml`
+creates the tag `v<version>` and the release, with the installers that were tested, their checksums
+and the list of changes; then it downloads them as a visitor and checks them. If a check fails, nothing
+is published: the first later commit that passes publishes the version. A version with a suffix
+(`-beta.1`) is published as a pre-release, and one lower than the last is refused.
+
+The decision is in `scripts/release/releasePlan.ts`, with its unit tests (`npm test -- --project release`).
 
 ## 7. Screenshots and demo of the README
 

@@ -1,0 +1,83 @@
+# Publishes a version by itself: when CI and Installers have passed on a commit of `main` whose
+# version in package.json has no tag yet, it creates the tag and the release with the very installers
+# that were tested. Any other commit ends in "Nothing to publish".
+name: Release
+
+on:
+  workflow_run:
+    workflows: [CI, Installers]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Both workflows can end at once: the second run waits, and then finds the tag.
+concurrency:
+  group: release-${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  release:
+    name: Publish if the version is new
+    # Only pushes to this repository: a pull request can come from a branch that is also named `main`.
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      tag: ${{ steps.plan.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Decide
+        id: plan
+        run: node scripts/release/plan.ts
+      - name: Get the tested installers
+        if: steps.plan.outputs.release == 'true'
+        uses: actions/download-artifact@v6
+        with:
+          run-id: ${{ steps.plan.outputs.installersRunId }}
+          github-token: ${{ github.token }}
+          pattern: installers-*
+          merge-multiple: true
+          path: installers
+      - name: Publish
+        if: steps.plan.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          PRERELEASE: ${{ steps.plan.outputs.prerelease }}
+        run: |
+          node scripts/release/check-installers.ts "$VERSION" installers
+          cd installers
+          sha256sum -- * > SHA256SUMS.txt
+          gh release create "$TAG" ./* --target "$COMMIT_SHA" --title "Game Art Downloader $TAG" \
+            --generate-notes --prerelease="$PRERELEASE"
+
+  verify:
+    name: Check the published files
+    needs: release
+    if: needs.release.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Download them as a visitor and install the .deb
+        env:
+          URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ needs.release.outputs.tag }}
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -O "$URL/SHA256SUMS.txt"
+          while read -r _ file; do curl -fsSL --retry 5 --retry-all-errors -O "$URL/$file"; done < SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          sudo apt-get update
+          sudo apt-get install -y ./*.deb
+          command -v game-art-downloader
