@@ -92,11 +92,11 @@ describe('checkInstallers', () => {
 
 describe('repository', () => {
 	it('has the required workflows, and the release waits for them by their name', () => {
-		const release = readFileSync('.github/workflows/release.yml', 'utf8');
+		const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
 		for (const path of REQUIRED_WORKFLOWS) {
 			expect(existsSync(path)).toBe(true);
 			const name = /^name: (.+)$/m.exec(readFileSync(path, 'utf8'))?.[1];
-			expect(/workflows: \[(.+)\]/.exec(release)?.[1]?.split(', ')).toContain(name);
+			expect(/workflows: \[(.+)\]/.exec(workflow)?.[1]?.split(', ')).toContain(name);
 		}
 	});
 
