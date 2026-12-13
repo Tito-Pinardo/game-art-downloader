@@ -190,6 +190,7 @@ describe('shared links', () => {
 		expect(buildShareUrl('https://store.playstation.com/x', 'https://app.example/base/?lang=ja-JP#top')).toBe(
 			'https://app.example/base/?lang=ja-JP&url=https%3A%2F%2Fstore.playstation.com%2Fx',
 		);
+		expect(buildShareUrl('https://store.playstation.com/x', 'app://game-art-downloader/')).toBe('https://store.playstation.com/x');
 	});
 });
 
