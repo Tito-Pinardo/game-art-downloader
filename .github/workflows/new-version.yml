@@ -1,0 +1,57 @@
+# The button to publish: Actions → "New version" → Run workflow. It raises the version on `main` and
+# starts the checks; when they pass, `release.yml` publishes it. If they fail, nothing is published.
+name: New version
+
+on:
+  workflow_dispatch:
+    inputs:
+      change:
+        description: What changes since the last version
+        type: choice
+        default: patch (only corrections, 1.0.0 → 1.0.1)
+        options:
+          - patch (only corrections, 1.0.0 → 1.0.1)
+          - minor (something new, 1.0.0 → 1.1.0)
+          - major (a big change, 1.0.0 → 2.0.0)
+          - beta (to try it before, 1.0.0 → 1.0.1-beta.0)
+          - rehearsal (run every check and publish nothing)
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency: new-version
+
+jobs:
+  raise:
+    name: Raise the version and start the checks
+    runs-on: ubuntu-latest
+    env:
+      CHANGE: ${{ inputs.change }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Raise the version
+        if: ${{ !startsWith(inputs.change, 'rehearsal') }}
+        run: |
+          kind=${CHANGE%% *}
+          [ "$kind" != beta ] || kind=prerelease
+          npm version "$kind" --preid beta --no-git-tag-version
+          version=$(node -p "require('./package.json').version")
+          # The commit is of the person who pressed the button.
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -am "Release $version"
+          git push origin main
+          echo "Version $version: it will be published when the checks pass." >> "$GITHUB_STEP_SUMMARY"
+      # A push made with the token of a workflow starts no other workflow, so they are started here.
+      - name: Start the checks
+        run: |
+          gh workflow run ci.yml --ref main
+          gh workflow run installers.yml --ref main

@@ -12,6 +12,7 @@ dist
 dist-ssr
 desktop/out
 desktop/release
+desktop/release-update-test
 *.local
 
 # Editor directories and files

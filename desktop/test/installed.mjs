@@ -3,15 +3,17 @@
  *
  *     node test/installed.mjs <executable> [--online] [-- <arguments of the application>]
  *
- * Without `--online` no store is reached. With it, one Steam game is searched and its ZIP file
- * downloaded, to check the whole path: proxy, analysis and export.
+ * A Steam game is searched and its ZIP file downloaded, to check the whole path: proxy, analysis and
+ * export. The store is a fake on this computer, or the real one with `--online`.
  */
 import assert from 'node:assert/strict';
-import {mkdtemp, open, readFile, rm, stat} from 'node:fs/promises';
+import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {parseArgs} from 'node:util';
 import {_electron as electron} from '@playwright/test';
+import {unzipSync} from 'fflate';
+import {startFakeStore} from './fakeStore.ts';
 
 const separator = process.argv.indexOf('--', 2);
 const ownArguments = process.argv.slice(2, separator === -1 ? undefined : separator);
@@ -46,6 +48,24 @@ function askProxy(page, query) {
 	}, `/api/proxy${query}`);
 }
 
+/**
+ * Connects the requests of the proxy to the fake store, and cuts the rest of the network. Only the
+ * connection changes: the rest is the code that the user runs.
+ */
+async function useFakeStore(target, port) {
+	await target.evaluate(({session}, storePort) => {
+		const [https, net] = ['node:https', 'node:net'].map((name) => process.getBuiltinModule(name));
+		https.Agent.prototype.createConnection = () => net.connect(storePort, '127.0.0.1');
+		session.defaultSession.webRequest.onBeforeRequest({urls: ['https://*/*']}, (_details, callback) => callback({cancel: true}));
+	}, port);
+}
+
+/** Whether a file starts as a PNG, JPEG or WebP picture. */
+function isPicture(bytes) {
+	return ['\u0089PNG', '\u00ff\u00d8\u00ff', 'RIFF'].some((signature) => Buffer.from(bytes.subarray(0, 4)).toString('latin1').startsWith(signature));
+}
+
+const store = await startFakeStore();
 let application = await launch();
 try {
 	let page = await application.firstWindow();
@@ -75,33 +95,33 @@ try {
 		assert.equal(await page.evaluate(async () => (await fetch('/..%2fpackage.json')).status), 404);
 	});
 
-	if (values.online) {
-		await step('a Steam game is found and exported', async () => {
-			await page.locator('form input').first().fill('https://store.steampowered.com/app/1091500/');
-			await page.locator('form button[type=submit]').click();
-			const download = page.getByRole('button', {name: /Download ZIP/}).first();
-			await download.waitFor({timeout: 60_000});
-			await page.getByText(/Checking resolutions/).waitFor({state: 'hidden', timeout: 180_000});
+	await step(`a game of the ${values.online ? 'real' : 'fake'} store is found and exported`, async () => {
+		if (!values.online) await useFakeStore(application, store.port);
+		await page.locator('form input').first().fill('https://store.steampowered.com/app/1091500/Cyberpunk_2077/');
+		await page.locator('form button[type=submit]').click();
+		const download = page.getByRole('button', {name: 'Download ZIP'}).first();
+		await download.waitFor({timeout: 60_000});
+		if (!values.online) await page.getByText('14 of 23 selected').waitFor({timeout: 120_000});
+		await page.getByText(/Checking resolutions/).waitFor({state: 'hidden', timeout: 180_000});
 
-			const zip = join(profile, 'art.zip');
-			await application.evaluate(({session}, path) => {
-				globalThis.downloadState = new Promise((resolve) => {
-					session.defaultSession.once('will-download', (_event, item) => {
-						item.setSavePath(path);
-						item.once('done', (_done, state) => resolve(state));
-					});
+		const path = join(profile, 'art.zip');
+		await application.evaluate(({session}, savePath) => {
+			globalThis.downloadState = new Promise((resolve) => {
+				session.defaultSession.once('will-download', (_event, item) => {
+					item.setSavePath(savePath);
+					item.once('done', (_done, state) => resolve(state));
 				});
-			}, zip);
-			await download.click();
-			assert.equal(await application.evaluate(() => globalThis.downloadState), 'completed');
+			});
+		}, path);
+		await download.click();
+		assert.equal(await application.evaluate(() => globalThis.downloadState), 'completed');
 
-			const file = await open(zip);
-			const {buffer} = await file.read(Buffer.alloc(4), 0, 4, 0);
-			await file.close();
-			assert.equal(buffer.toString('latin1'), 'PK\u0003\u0004');
-			console.log(`     ZIP: ${((await stat(zip)).size / 1e6).toFixed(1)} MB`);
-		});
-	}
+		const files = Object.entries(unzipSync(await readFile(path))).filter(([name]) => !name.endsWith('/') && name !== 'sources.txt');
+		for (const [name, bytes] of files) assert(isPicture(bytes), `${name} is not a picture`);
+		if (values.online) assert(files.length > 0);
+		else assert.equal(files.length, 14);
+		console.log(`     ${files.length} pictures in the ZIP file`);
+	});
 
 	await step('the preferences survive a restart', async () => {
 		await page.evaluate(() => localStorage.setItem('installed-test', 'kept'));
@@ -115,5 +135,7 @@ try {
 	assert.deepEqual(errors, []);
 } finally {
 	await application.close().catch(() => undefined);
+	store.server.close();
+	store.server.closeAllConnections();
 	await rm(profile, {recursive: true, force: true, maxRetries: 5, retryDelay: 500});
 }
