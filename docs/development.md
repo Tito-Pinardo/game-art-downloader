@@ -165,6 +165,32 @@ address.
 
 The workflow only runs when launched by hand, and the Worker is deployed by hand.
 
+### 6.3 Desktop application and installers
+
+`desktop/` is a separate npm package (so the web application does not depend on Electron) that shows
+`dist/` in a window. The main process (`desktop/src/main.ts`) serves the site and the proxy, the
+same `createProxyHandler`, on the private scheme `app://`: no port is opened, so other programs and
+web pages cannot reach the proxy. The page runs in the sandbox, without access to Node.
+
+It needs Node.js 22.12 or later:
+
+```bash
+npm ci && npm run build            # the site
+cd desktop && npm ci
+npm start                          # opens the application without packaging it
+npm run dist                       # installers of this system, in desktop/release/
+```
+
+On Linux, the `.deb` also needs `ar` (package `binutils`). The version comes from the main
+`package.json`.
+
+`npm run test:installed -- <executable>` drives an installed copy; `--online` also searches a Steam
+game and downloads its ZIP file. The workflow `.github/workflows/installers.yml` builds the
+installers on every change, installs them on clean machines, runs that test and removes them. It also
+installs the `.deb` on minimal Debian and Ubuntu images, where a missing dependency shows. To publish
+a version, change it in `package.json` and push the tag `v<version>`: when the tests pass, the
+workflow creates the release with the installers and their checksums.
+
 ## 7. Screenshots and demo of the README
 
 `scripts/capture-readme-screenshots.mjs` takes the screenshots of `docs/images/` from a running

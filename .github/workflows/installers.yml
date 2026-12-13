@@ -1,0 +1,182 @@
+# Builds the installers of the desktop application and checks them as a user would: installs each one
+# on a clean machine, opens the application and removes it. A tag `v<version>` also publishes them.
+name: Installers
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: windows, os: windows-latest}
+          - {name: linux, os: ubuntu-24.04}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - name: Check that the tag is the version of package.json
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: npm ci
+      - run: npm run build
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run typecheck
+        working-directory: desktop
+      - run: npm run dist
+        working-directory: desktop
+      - uses: actions/upload-artifact@v5
+        with:
+          name: installers-${{ matrix.name }}
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.deb
+            desktop/release/*.AppImage
+          if-no-files-found: error
+
+  test-windows:
+    name: Install on Windows
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v6
+        with:
+          name: installers-windows
+          path: installers
+      - name: Install
+        shell: pwsh
+        run: |
+          $installer = Get-Item installers/*.exe
+          $process = Start-Process $installer.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "The installer ended with code $($process.ExitCode)" }
+          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+            Where-Object DisplayName -like 'Game Art Downloader*'
+          if (-not $entry) { throw 'The application is not in the list of installed programs' }
+          $entry | Format-List DisplayName, DisplayVersion, UninstallString
+          $uninstaller = [regex]::Match($entry.UninstallString, '^"([^"]+)"').Groups[1].Value
+          $folder = Split-Path $uninstaller
+          $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Game Art Downloader.lnk'
+          if (-not (Test-Path $shortcut)) { throw 'There is no shortcut in the Start menu' }
+          "APP_FOLDER=$folder" >> $env:GITHUB_ENV
+          "APP_UNINSTALLER=$uninstaller" >> $env:GITHUB_ENV
+      - name: Open and check the installed application
+        shell: pwsh
+        run: node desktop/test/installed.mjs (Join-Path $env:APP_FOLDER 'Game Art Downloader.exe')
+      - name: Uninstall
+        shell: pwsh
+        run: |
+          Start-Process $env:APP_UNINSTALLER -ArgumentList '/S' -Wait
+          # The uninstaller continues in a copy of itself, so that it can delete its own file.
+          $executable = Join-Path $env:APP_FOLDER 'Game Art Downloader.exe'
+          foreach ($second in 1..60) { if (-not (Test-Path $executable)) { exit 0 }; Start-Sleep 1 }
+          throw 'The application is still installed'
+
+  test-linux:
+    name: Install on ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v6
+        with:
+          name: installers-linux
+          path: installers
+      - name: Restrict user namespaces, as Ubuntu desktop does
+        if: matrix.os == 'ubuntu-24.04'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+      - name: Install the .deb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb ./installers/*.deb
+      - name: Open and check the installed application
+        run: xvfb-run -a node desktop/test/installed.mjs "$(readlink -f "$(command -v game-art-downloader)")"
+      - name: Uninstall
+        run: |
+          sudo apt-get remove -y game-art-downloader
+          test ! -e '/opt/Game Art Downloader'
+      - name: Open and check the AppImage
+        run: |
+          chmod +x installers/*.AppImage
+          xvfb-run -a node desktop/test/installed.mjs "$(realpath installers/*.AppImage)"
+
+  # The machines of GitHub have most libraries already: a dependency that the package does not declare
+  # only shows on a minimal system.
+  dependencies:
+    name: Dependencies on ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12', 'debian:13', 'ubuntu:22.04', 'ubuntu:24.04']
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: installers-linux
+          path: installers
+      - name: Install the .deb and look for missing libraries
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./installers/*.deb
+          ldd '/opt/Game Art Downloader/game-art-downloader' > libraries.txt
+          ! grep 'not found' libraries.txt
+
+  release:
+    name: Publish the release
+    if: github.ref_type == 'tag'
+    needs: [test-windows, test-linux, dependencies]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: installers-*
+          merge-multiple: true
+          path: installers
+      - name: Create the release with the installers and their checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd installers
+          sha256sum * > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" * --verify-tag --title "Game Art Downloader $GITHUB_REF_NAME" --generate-notes

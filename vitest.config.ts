@@ -21,6 +21,7 @@ export default defineConfig({
 				test: {name: 'ui', include: ['src/features/**/*.test.ts', 'src/shared/**/*.test.ts', 'src/i18n/**/*.test.ts']},
 			},
 			{extends: true, test: {name: 'proxy', include: ['proxy/**/*.test.ts']}},
+			{extends: true, test: {name: 'desktop', include: ['desktop/src/**/*.test.ts']}},
 		],
 		coverage: {
 			provider: 'v8',

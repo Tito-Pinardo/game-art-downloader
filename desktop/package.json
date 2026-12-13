@@ -1,0 +1,27 @@
+{
+  "name": "game-art-downloader",
+  "productName": "Game Art Downloader",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Find, preview and download the official art of a PlayStation, Nintendo or Steam game at its original resolution, without duplicates.",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://github.com/Tito-Pinardo/game-art-downloader",
+  "author": "Tito-Pinardo <Tito-Pinardo@users.noreply.github.com>",
+  "desktopName": "game-art-downloader.desktop",
+  "type": "module",
+  "main": "out/main.js",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "vite build --config vite.config.ts",
+    "start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --config electron-builder.mjs --publish never",
+    "test:installed": "node test/installed.mjs"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}

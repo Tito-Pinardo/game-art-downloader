@@ -13,11 +13,15 @@ export function readSharedPageUrl(location: Pick<Location, 'search'> | undefined
 
 /**
  * Link that opens the app on a given page.
+ *
+ * The address of the desktop application only exists on that computer, so there the link is the
+ * page itself, which can be pasted in any copy of the app.
  * @param pageUrl - Page to search.
  * @param current - Current address of the app; its path and other parameters are kept.
  */
 export function buildShareUrl(pageUrl: string, current: string = globalThis.location.href): string {
 	const url = new URL(current);
+	if (!/^https?:$/.test(url.protocol)) return pageUrl;
 	url.hash = '';
 	url.searchParams.set(PAGE_PARAMETER, pageUrl);
 	return url.href;
