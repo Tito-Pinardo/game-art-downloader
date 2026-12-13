@@ -1,14 +1,24 @@
 import {readFileSync} from 'node:fs';
+import {RELEASES_REPOSITORY} from './releasesRepository.mjs';
 
 /** The version of the application is the one of the main `package.json`. */
 const {version} = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+
+const [owner, repo] = RELEASES_REPOSITORY.split('/');
+
+/**
+ * With `UPDATE_TEST=1`, an old version that looks for updates on this computer: `test/update.mjs`
+ * checks with it that the application updates itself to the one just built.
+ */
+const isUpdateTest = process.env.UPDATE_TEST === '1';
 
 /** @type {import('electron-builder').Configuration} */
 export default {
 	appId: 'io.github.diegodev314.game-art-downloader',
 	productName: 'Game Art Downloader',
-	extraMetadata: {version},
-	directories: {output: 'release', buildResources: 'build'},
+	extraMetadata: {version: isUpdateTest ? '0.0.1' : version},
+	publish: isUpdateTest ? {provider: 'generic', url: 'http://127.0.0.1:47831'} : {provider: 'github', owner, repo},
+	directories: {output: isUpdateTest ? 'release-update-test' : 'release', buildResources: 'build'},
 	files: ['out/**', 'package.json', {from: '../dist', to: 'site'}],
 	extraResources: [{from: '../LICENSE', to: 'LICENSE.txt'}],
 	// Names without spaces: GitHub changes them in the files of a release.
@@ -19,7 +29,7 @@ export default {
 	// For the current user, so it asks for no administrator password.
 	nsis: {oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, deleteAppDataOnUninstall: false},
 	linux: {
-		target: ['deb', 'AppImage'],
+		target: isUpdateTest ? ['AppImage'] : ['deb', 'AppImage'],
 		category: 'Graphics',
 		executableName: 'game-art-downloader',
 		syncDesktopName: true,

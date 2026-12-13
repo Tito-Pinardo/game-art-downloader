@@ -38,6 +38,7 @@
     "dist",
     "coverage",
     "desktop/out",
-    "desktop/release"
+    "desktop/release",
+    "desktop/release-update-test"
   ]
 }

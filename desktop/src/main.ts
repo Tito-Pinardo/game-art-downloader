@@ -1,11 +1,14 @@
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {app, BrowserWindow, Menu, protocol, session, shell} from 'electron';
+import {app, BrowserWindow, dialog, Menu, protocol, session, shell} from 'electron';
+import electronUpdater from 'electron-updater';
 import {createNodeFetch} from '../../proxy/adapters/nodeFetch.ts';
 import {createProxyHandler} from '../../proxy/core/createProxyHandler.ts';
 import {LOCAL_PROXY_PATH} from '../../src/config/proxyPath.ts';
 import {collectProxyHosts, imageProviders} from '../../src/providers/index.ts';
 import {contentTypeOf, resolveSiteFile} from './siteFiles.ts';
+import {startUpdates} from './updates.ts';
+import {updateTexts} from './updateTexts.ts';
 
 /**
  * Desktop application: the built site in a window, with the proxy inside the process.
@@ -15,9 +18,14 @@ import {contentTypeOf, resolveSiteFile} from './siteFiles.ts';
  */
 
 const SCHEME = 'app';
+/** Where the user downloads a version by hand. The build sets the repository. */
+const RELEASES_URL = `https://github.com/${import.meta.env.VITE_RELEASES_REPOSITORY}/releases/latest`;
 const ORIGIN = `${SCHEME}://game-art-downloader`;
 /** Packaged next to the code; during development, the last `npm run build` of the project. */
 const SITE_ROOT = app.isPackaged ? join(app.getAppPath(), 'site') : join(app.getAppPath(), '..', 'dist');
+
+/** Time before looking for a new version: the first search of the user goes first. */
+const UPDATE_CHECK_DELAY_MS = 5000;
 
 protocol.registerSchemesAsPrivileged([
 	{scheme: SCHEME, privileges: {standard: true, secure: true, supportFetchAPI: true, stream: true}},
@@ -44,7 +52,7 @@ function openInBrowser(url: string): void {
 	if (url.startsWith('https://')) void shell.openExternal(url);
 }
 
-function createWindow(): void {
+function createWindow(): BrowserWindow {
 	const window = new BrowserWindow({
 		width: 1360,
 		height: 900,
@@ -69,6 +77,23 @@ function createWindow(): void {
 	});
 
 	void window.loadURL(`${ORIGIN}/`);
+	return window;
+}
+
+/** Looks for a newer release. Only Windows and the AppImage can replace themselves. */
+function checkForUpdates(window: BrowserWindow): void {
+	const isAppImage = Boolean(process.env.APPIMAGE);
+	void startUpdates({
+		updater: isAppImage ? new electronUpdater.AppImageUpdater() : electronUpdater.autoUpdater,
+		canInstall: isAppImage || process.platform === 'win32',
+		texts: updateTexts(app.getLocale()),
+		ask: async ({message, detail, accept, cancel}) => {
+			const options = {type: 'info' as const, message, detail, buttons: [accept, cancel], defaultId: 0, cancelId: 1, noLink: true};
+			const {response} = window.isDestroyed() ? {response: 1} : await dialog.showMessageBox(window, options);
+			return response === 0;
+		},
+		openDownloadPage: () => openInBrowser(RELEASES_URL),
+	});
 }
 
 if (app.requestSingleInstanceLock()) {
@@ -84,7 +109,8 @@ if (app.requestSingleInstanceLock()) {
 		protocol.handle(SCHEME, serve);
 		// The page only needs to write links to the clipboard.
 		session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'clipboard-sanitized-write'));
-		createWindow();
+		const window = createWindow();
+		if (app.isPackaged) setTimeout(checkForUpdates, UPDATE_CHECK_DELAY_MS, window);
 	});
 } else {
 	app.quit();
