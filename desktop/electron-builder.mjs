@@ -26,11 +26,11 @@ export default {
 		synopsis: 'Download the official art of PlayStation, Nintendo and Steam games',
 	},
 	deb: {
-		// The list of electron-builder plus the sound library, which it leaves out: without it the
-		// package installs but the application does not start on a minimal system.
+		// The list of electron-builder plus the sound and graphics buffer libraries, which it leaves
+		// out: without them the package installs but the application does not start on a minimal system.
 		depends: [
 			'libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0',
-			'libasound2t64 | libasound2',
+			'libasound2t64 | libasound2', 'libgbm1',
 		],
 	},
 };
