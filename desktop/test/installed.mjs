@@ -7,7 +7,7 @@
  * downloaded, to check the whole path: proxy, analysis and export.
  */
 import assert from 'node:assert/strict';
-import {mkdtemp, open, rm, stat} from 'node:fs/promises';
+import {mkdtemp, open, readFile, rm, stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {parseArgs} from 'node:util';
@@ -55,6 +55,11 @@ try {
 	await step('the window shows the application', async () => {
 		await page.locator('form input').first().waitFor({timeout: 30_000});
 		assert.equal(await page.title(), 'Game Art Downloader');
+	});
+
+	await step('the version is the one of package.json', async () => {
+		const {version} = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
+		assert.equal(await application.evaluate(({app}) => app.getVersion()), version);
 	});
 
 	await step('the window has no access to Node', async () => {
